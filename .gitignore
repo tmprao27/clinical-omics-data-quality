@@ -16,3 +16,4 @@ build/
 .aws/
 *.pem
 .env
+.vscode/
