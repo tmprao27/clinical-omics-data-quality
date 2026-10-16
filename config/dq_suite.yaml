@@ -1,0 +1,87 @@
+# Data quality suite for CLIN-001. Testers own this file; engineers own the check library.
+# severity: critical = blocks promotion to gold | warning = report and continue
+
+raw_paths:
+  ae_raw: raw/adverse_events
+  vcf_raw: raw/genomics
+  lab_raw: raw/lab_results
+
+datasets:
+  dm:              {layer: conformed,  table: dm}
+  ae:              {layer: conformed,  table: ae}
+  labs:            {layer: conformed,  table: labs}
+  variants:        {layer: conformed,  table: variants}
+  ae_rejects:      {layer: quarantine, table: ae_rejects}
+  lab_rejects:     {layer: quarantine, table: lab_rejects}
+  variant_rejects: {layer: quarantine, table: variant_rejects}
+  ae_summary:      {layer: gold,       table: ae_summary_by_arm}
+  safety_profile:  {layer: gold,       table: subject_safety_profile}
+  variant_cohort:  {layer: gold,       table: variant_ae_cohort}
+
+checks:
+  # ---------------- RAW -> CONFORMED: nothing lost ----------------
+  - {id: ae_files_all_accounted_for, layer: raw, check: file_reconciliation, severity: critical,
+     raw_path_key: ae_raw, pattern: "*.txt", conformed: ae, quarantine: ae_rejects}
+  - {id: vcf_files_all_accounted_for, layer: raw, check: file_reconciliation, severity: critical,
+     raw_path_key: vcf_raw, pattern: "*.vcf", conformed: variants, quarantine: variant_rejects}
+  - {id: lab_files_all_accounted_for, layer: raw, check: file_reconciliation, severity: critical,
+     raw_path_key: lab_raw, pattern: "*.json", conformed: labs, quarantine: lab_rejects}
+  - {id: ae_quarantine_within_tolerance, layer: raw, check: row_count_max, severity: warning,
+     dataset: ae_rejects, max_rows: 3}
+
+  # ---------------- CONFORMED: AE ----------------
+  - {id: ae_schema, layer: conformed, check: schema, severity: critical, dataset: ae,
+     columns: [ae_id, study_id, subject_id, onset_date, report_date, ae_pt, ae_soc, severity, serious]}
+  - {id: ae_mandatory_fields, layer: conformed, check: not_null, severity: critical, dataset: ae,
+     columns: [subject_id, ae_pt, ae_soc, severity, onset_date]}
+  - {id: ae_id_unique, layer: conformed, check: unique, severity: critical, dataset: ae, columns: [ae_id]}
+  - {id: ae_subject_id_format, layer: conformed, check: regex, severity: critical, dataset: ae,
+     column: subject_id, pattern: "[A-Z]{2}\\d{2}-\\d{4}"}
+  - {id: ae_severity_controlled_terms, layer: conformed, check: allowed_values, severity: critical,
+     dataset: ae, column: severity, values: [mild, moderate, severe]}
+  - {id: ae_serious_flag_y_n, layer: conformed, check: allowed_values, severity: critical,
+     dataset: ae, column: serious, values: ["Y", "N"]}
+  - {id: ae_onset_not_after_report, layer: conformed, check: rule, severity: critical, dataset: ae,
+     failure_query: "onset_date > report_date", description: "AE onset after report date"}
+  - {id: ae_subject_exists_in_dm, layer: conformed, check: referential_integrity, severity: critical,
+     dataset: ae, column: subject_id, ref_dataset: dm, ref_column: subject_id}
+  - {id: ae_narrative_has_no_pii, layer: conformed, check: no_pii, severity: critical, dataset: ae,
+     columns: [narrative_redacted]}
+  - {id: ae_pii_seen_at_source, layer: conformed, check: rule, severity: warning, dataset: ae,
+     failure_query: "pii_detected.notna() and pii_detected != ''",
+     description: "site sent PII in free text (redacted, raise with site)"}
+
+  # ---------------- CONFORMED: LABS ----------------
+  - {id: lab_units_standardised, layer: conformed, check: rule, severity: critical, dataset: labs,
+     failure_query: "unit_std not in ['U/L','g/dL','10^9/L']", description: "non-standard unit"}
+  - {id: lab_value_numeric, layer: conformed, check: not_null, severity: critical, dataset: labs,
+     columns: [value_std]}
+  - {id: lab_value_physiological, layer: conformed, check: range, severity: warning, dataset: labs,
+     column: value_std, min: 0, max: 2000}
+  - {id: lab_censored_values_flagged, layer: conformed, check: rule, severity: warning, dataset: labs,
+     failure_query: "censored == 'Y'", description: "censored lab value ('<5') - confirm imputation rule"}
+  - {id: lab_unique_per_visit_test, layer: conformed, check: unique, severity: critical, dataset: labs,
+     columns: [subject_id, visit, lab_code]}
+
+  # ---------------- CONFORMED: GENOMICS ----------------
+  - {id: variant_bases_valid, layer: conformed, check: rule, severity: critical, dataset: variants,
+     failure_query: "valid_bases == False", description: "REF/ALT not A/C/G/T/N"}
+  - {id: variant_genotype_valid, layer: conformed, check: allowed_values, severity: critical,
+     dataset: variants, column: genotype, values: ["0/0", "0/1", "1/1", "./."]}
+  - {id: variant_subject_consented, layer: conformed, check: referential_integrity, severity: warning,
+     dataset: variants, column: subject_id, ref_dataset: dm, ref_column: subject_id,
+     ref_filter: "consent_genomics == 'Y'"}
+
+  # ---------------- GOLD ----------------
+  - {id: gold_ae_events_reconcile, layer: gold, check: aggregate_reconciliation, severity: critical,
+     source: ae, target: ae_summary, target_sum_column: n_events,
+     join_ref: {dataset: dm, column: subject_id}}
+  - {id: gold_pct_between_0_100, layer: gold, check: range, severity: critical, dataset: ae_summary,
+     column: pct_subjects, min: 0, max: 100}
+  - {id: gold_one_row_per_subject, layer: gold, check: unique, severity: critical,
+     dataset: safety_profile, columns: [subject_id]}
+  - {id: gold_all_dm_subjects_present, layer: gold, check: row_count_min, severity: critical,
+     dataset: safety_profile, min_rows: 60}
+  - {id: gold_carriers_with_ae_lte_carriers, layer: gold, check: rule, severity: critical,
+     dataset: variant_cohort, failure_query: "n_carriers_with_ae > n_carriers",
+     description: "numerator larger than denominator"}

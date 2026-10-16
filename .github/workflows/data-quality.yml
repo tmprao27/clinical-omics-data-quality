@@ -1,0 +1,22 @@
+name: data-quality
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  unit-and-data-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -r requirements.txt
+      - name: Unit tests (parsers) - must pass
+        run: pytest tests/test_parsers.py -v
+      - name: Build sample data and run pipeline
+        run: |
+          python data_gen/generate_data.py --out data/raw
+          python pipeline/run_local.py
+      - name: Data quality suite (expected to flag the planted defects)
+        run: pytest tests/test_dq_suite.py -v --html=reports/pytest_report.html --self-contained-html
+        continue-on-error: true   # remove this line to make DQ a hard gate
+      - uses: actions/upload-artifact@v4
+        with: {name: dq-reports, path: reports/}
