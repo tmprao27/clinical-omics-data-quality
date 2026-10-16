@@ -1,6 +1,6 @@
 # Clinical + Omics Data Quality Framework
 
-![data-quality](https://github.com/<your-github-username>/clinical-omics-data-quality/actions/workflows/data-quality.yml/badge.svg)
+![data-quality](https://github.com/tmprao27/clinical-omics-data-quality/actions/workflows/data-quality.yml/badge.svg)
 
 A config-driven Python framework for validating clinical-trial and genomic data
 as it moves through a medallion lake (raw → conformed → gold), with a reference
