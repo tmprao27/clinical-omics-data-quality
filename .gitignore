@@ -17,3 +17,4 @@ build/
 *.pem
 .env
 .vscode/
+.vscode/
