@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the lab on AWS with the CLI. Run from the repo root in AWS CloudShell or a
-# terminal with `aws configure` done. Region eu-west-2 (London).
+# terminal with `aws configure` done. Region eu-north-1 (Stockholm).
 # Usage: BUCKET=clinlab-demo-20261017 bash aws/setup.sh
 set -euo pipefail
 : "${BUCKET:?set BUCKET, e.g. BUCKET=clinlab-demo-$(date +%Y%m%d)}"
-REGION="${REGION:-eu-west-2}"
+REGION="${REGION:-eu-north-1}"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 ROLE=ClinLabGlueRole
 RUN_DATE=$(date +%F)
